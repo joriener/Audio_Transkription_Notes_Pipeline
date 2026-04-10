@@ -1,0 +1,26 @@
+# Credentials - NEVER commit to Git
+keys.cfg
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyd
+*.pyo
+.venv/
+venv/
+*.egg-info/
+
+# Pipeline output files (stay local)
+*_transcript_speakers.txt
+*_text.txt
+*_transcript.srt
+*_notes.txt
+*_notes.docx
+*_notes_data.json
+*_make_docx.mjs
+batch_log_*.txt
+notes_batch_log_*.txt
+
+# OS
+Thumbs.db
+.DS_Store

@@ -1,0 +1,18 @@
+# =============================================================
+#  Audio Transcription & Notes Pipeline - API Keys (Template)
+#  Copy this file to keys.cfg and fill in your values.
+#  keys.cfg is excluded from Git via .gitignore.
+# =============================================================
+
+# LLM backend: anthropic | ollama
+LLM_BACKEND=anthropic
+
+# Anthropic API key (only required when LLM_BACKEND=anthropic)
+ANTHROPIC_API_KEY=sk-ant-...
+
+# Ollama settings (only required when LLM_BACKEND=ollama)
+OLLAMA_BASE_URL=http://localhost:11434
+OLLAMA_MODEL=llama3
+
+# HuggingFace token (required for speaker diarization via Pyannote)
+HF_TOKEN=hf_...
