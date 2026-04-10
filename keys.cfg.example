@@ -1,18 +1,32 @@
 # =============================================================
-#  Audio Transcription & Notes Pipeline - API Keys (Template)
+#  Audio_Transkription_Notes_Pipeline - API Keys (Template)
 #  Copy this file to keys.cfg and fill in your values.
-#  keys.cfg is excluded from Git via .gitignore.
+#  keys.cfg is git-ignored and never committed.
 # =============================================================
 
-# LLM backend: anthropic | ollama
-LLM_BACKEND=anthropic
+# --- LLM backend ---
+# "anthropic" = Claude API (best quality, requires API key)
+# "ollama"    = local LLM (free, private, no internet needed)
+LLM_BACKEND=ollama
 
-# Anthropic API key (only required when LLM_BACKEND=anthropic)
+# --- Anthropic API (used when LLM_BACKEND=anthropic) ---
+# Get a key at https://console.anthropic.com
 ANTHROPIC_API_KEY=sk-ant-...
 
-# Ollama settings (only required when LLM_BACKEND=ollama)
+# --- Ollama (used when LLM_BACKEND=ollama) ---
+# Base URL of your Ollama instance (default: localhost)
 OLLAMA_BASE_URL=http://localhost:11434
-OLLAMA_MODEL=llama3
 
-# HuggingFace token (required for speaker diarization via Pyannote)
+# Text-only LLM for meeting/webinar notes summarisation.
+# Recommended: qwen2.5:14b (128K context, strong format following)
+# Alternative: qwen2.5:7b (less VRAM), llama3.1:8b
+# NOT recommended: mistral:7b (32K context too small for long transcripts)
+# Pull command: ollama pull qwen2.5:14b
+OLLAMA_MODEL=qwen2.5:14b
+
+# --- HuggingFace token (speaker diarization via pyannote) ---
+# Required for speaker labelling (SPEAKER_00, SPEAKER_01, ...).
+# Step 1: Register at https://huggingface.co and create a read token.
+# Step 2: Accept model terms at https://huggingface.co/pyannote/speaker-diarization-3.1
+# Step 3: Paste your token below.
 HF_TOKEN=hf_...

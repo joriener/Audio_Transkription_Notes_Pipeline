@@ -1,0 +1,63 @@
+# =============================================================
+#  Audio_Transkription_Notes_Pipeline - requirements.txt
+#
+#  Install: C:\Python\Python311\python.exe -m pip install -r requirements.txt
+#
+#  Runtime: Python 3.11
+#  External: ffmpeg must be installed and available in PATH
+#            Ollama must be running locally (https://ollama.com)
+#            Node.js required for Word document (.docx) generation
+#
+#  Ollama models to pull (run once):
+#    ollama pull qwen2.5:14b      # LLM for notes/summary generation
+# =============================================================
+
+# ---------------------------------------------------------------
+# Speech transcription
+# ---------------------------------------------------------------
+# whisperx: word-level timestamps, forced alignment, speaker diarization
+# Uses faster-whisper as ASR backend (auto-installed).
+# For GPU: install CUDA 12.8 toolkit before this package.
+whisperx==3.8.5
+
+# PyTorch: required by whisperx alignment models.
+# CPU variant installed here. For CUDA GPU:
+#   pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu128
+torch>=2.2.0
+torchaudio>=2.2.0
+
+# ---------------------------------------------------------------
+# Notes generation - Anthropic backend (optional)
+# ---------------------------------------------------------------
+# Required only when LLM_BACKEND=anthropic in keys.cfg.
+# anthropic>=0.40.0
+
+# ---------------------------------------------------------------
+# Notes generation - Ollama backend
+# ---------------------------------------------------------------
+# Ollama uses urllib (stdlib) for HTTP calls — no extra package needed.
+# Recommended model: qwen2.5:14b
+#   ollama pull qwen2.5:14b
+
+# ---------------------------------------------------------------
+# Word document generation
+# ---------------------------------------------------------------
+# Node.js + docx npm package required for .docx output.
+# Install Node.js from https://nodejs.org
+# Then run once in the project directory:
+#   npm install docx
+# python-docx is not used; the docx npm package provides richer formatting.
+
+# ---------------------------------------------------------------
+# Speaker diarization (optional, needs HuggingFace token)
+# ---------------------------------------------------------------
+# pyannote.audio is installed automatically as a whisperx dependency.
+# To enable diarization:
+#   1. Set HF_TOKEN in keys.cfg
+#   2. Accept model terms at https://huggingface.co/pyannote/speaker-diarization-3.1
+
+# ---------------------------------------------------------------
+# PDF export (optional)
+# ---------------------------------------------------------------
+# weasyprint>=62.0      # HTML-to-PDF; needs GTK3 runtime on Windows
+# pdfkit>=1.0.0        # Fallback; needs wkhtmltopdf binary in PATH
