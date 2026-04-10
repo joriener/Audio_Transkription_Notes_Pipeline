@@ -130,3 +130,85 @@ On the first run WhisperX downloads the large-v3 model (approx. 3 GB). This may 
 
 *Table 1. Common installation problems and solutions.*
 
+
+## Usage
+
+```powershell
+# Requires PowerShell 7+
+
+# GUI file selection
+C:\Python\Python311\python.exe pipeline.py
+
+# Direct file path
+C:\Python\Python311\python.exe pipeline.py "D:\Videos\meeting.mp4"
+
+# Force language
+C:\Python\Python311\python.exe pipeline.py "D:\Videos\meeting.mp4" de
+
+# Generate notes from an existing transcript
+C:\Python\Python311\python.exe pipeline.py --notes-only "transcript.txt"
+
+# Batch: generate notes for all *_transcript_speakers.txt in a folder
+C:\Python\Python311\python.exe pipeline.py --notes-batch "D:\Videos"
+
+# Transcript only, skip notes
+C:\Python\Python311\python.exe pipeline.py --no-summary "video.mp4"
+
+# Batch from file list
+C:\Python\Python311\python.exe pipeline.py --file-list "D:\Videos\list.txt"
+```
+
+### Batch list format (list.txt)
+
+```
+D:\Videos\meeting_en.mp4
+D:\Videos\webinar_de.mp4|de
+D:\Videos\mixed.mp4|auto
+# Lines starting with # are ignored
+```
+
+## Output Files
+
+| File | Content |
+|---|---|
+| `*_transcript_speakers.txt` | Full transcript with timestamps and speaker labels |
+| `*_text.txt` | Plain text grouped by speaker |
+| `*_transcript.srt` | Subtitle file |
+| `*_notes.txt` | Meeting or webinar notes as plain text |
+| `*_notes.docx` | Meeting or webinar notes as a formatted Word document |
+
+## Switching LLM Backend
+
+Edit `keys.cfg`:
+
+```
+LLM_BACKEND=ollama
+OLLAMA_MODEL=llama3.1:8b
+```
+
+Ollama must be running locally: `ollama serve`
+
+## Meeting vs. Webinar Mode
+
+In `pipeline.py`, CONFIG block:
+
+```python
+"mode": "meeting"   # or: "webinar"
+```
+
+The active prompt file is selected automatically:
+- meeting mode: `meeting_prompt.txt`
+- webinar mode: `webinar_prompt.txt`
+
+Both files are plain text and can be edited at any time without touching the script.
+
+## Security
+
+- No credentials in code or in Git.
+- `keys.cfg` is listed in `.gitignore` and will never be committed.
+- `keys.cfg.example` is the safe template without real keys.
+- Prompts are versioned as plain text files and editable at any time.
+
+## License
+
+MIT
