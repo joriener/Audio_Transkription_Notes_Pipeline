@@ -217,20 +217,21 @@ def transcribe(file, output_prefix, language_override=None, whisper_model_overri
         language=language if language != "auto" else None
     )
 
-    # Build vocabulary prompt for injection into transcribe()
-    # whisperX 3.8.5: pass initial_prompt directly to model.transcribe().
-    # Do NOT use model.options._replace() — TranscriptionOptions is not a namedtuple
-    # in faster-whisper and raises AttributeError.
+    # Build vocabulary prompt and inject into model.options (faster_whisper dataclass).
+    # TranscriptionOptions is a dataclass — fields are mutable, just assign directly.
+    # Do NOT pass initial_prompt to model.transcribe() — it is not a valid parameter.
     vocab_prompt = get_vocabulary_prompt(language if language != "auto" else None)
+    if vocab_prompt:
+        try:
+            model.options.initial_prompt = vocab_prompt
+            print(f"  Vocabulary: {len(vocab_prompt.split())} words injected via model.options.initial_prompt.")
+        except Exception as e:
+            print(f"  Vocabulary injection skipped: {e}")
 
     print(f"\n  STEP 2/4: Transcribing audio...")
     audio = whisperx.load_audio(file)
 
     transcribe_kwargs: dict = {"batch_size": CONFIG["batch_size"]}
-    if vocab_prompt:
-        transcribe_kwargs["initial_prompt"] = vocab_prompt
-        print(f"  Vocabulary: {len(vocab_prompt.split())} words injected via initial_prompt.")
-
     result = model.transcribe(audio, **transcribe_kwargs)
     detected_language = result["language"]
     print(f"  Detected language: {detected_language}")
