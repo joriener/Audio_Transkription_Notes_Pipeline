@@ -1,6 +1,6 @@
 """
 =============================================================
-  AUDIO TRANSCRIPTION & NOTES PIPELINE  v5.0
+  AUDIO TRANSCRIPTION & NOTES PIPELINE  v5.1-HTML
   Single-file configuration and entry point.
   v5.0: large-v3, CUDA auto-detect, transcript cache,
         --whisper-model/--mode/--force-retranscribe CLI,
@@ -30,7 +30,7 @@ OUTPUT FILES (written next to the source file):
   *_text.txt                  Plain text grouped by speaker
   *_transcript.srt            Subtitle file
   *_notes.txt                 Meeting/Webinar notes as text  (unless --no-summary)
-  *_notes.docx                Meeting/Webinar notes as Word  (unless --no-summary)
+  *_notes.html                Meeting/Webinar notes as Word  (unless --no-summary)
 
 CONFIGURATION FILES (all in the same folder as this script):
   keys.cfg            API keys and backend settings (excluded from Git)
@@ -144,7 +144,6 @@ def get_vocabulary_prompt(language: str | None) -> str | None:
         from vocabulary import build_initial_prompt, SUPPORTED_LANGUAGES
         lang = language if language and language != "auto" else None
         prompt = build_initial_prompt(lang)
-        print(f"  Vocabulary: {len(prompt.split())} words loaded for language '{lang or 'en'}'.")
         return prompt
     except ImportError:
         print("  Vocabulary: vocabulary.py not found — transcribing without domain hints.")
@@ -218,18 +217,21 @@ def transcribe(file, output_prefix, language_override=None, whisper_model_overri
         language=language if language != "auto" else None
     )
 
-    # Inject domain vocabulary into model options before transcription
+    # Build vocabulary prompt for injection into transcribe()
+    # whisperX 3.8.5: pass initial_prompt directly to model.transcribe().
+    # Do NOT use model.options._replace() — TranscriptionOptions is not a namedtuple
+    # in faster-whisper and raises AttributeError.
     vocab_prompt = get_vocabulary_prompt(language if language != "auto" else None)
-    if vocab_prompt and hasattr(model, "options"):
-        try:
-            model.options = model.options._replace(initial_prompt=vocab_prompt)
-            print(f"  Vocabulary injected via model.options.initial_prompt.")
-        except Exception as e:
-            print(f"  Vocabulary injection skipped: {e}")
 
     print(f"\n  STEP 2/4: Transcribing audio...")
     audio = whisperx.load_audio(file)
-    result = model.transcribe(audio, batch_size=CONFIG["batch_size"])
+
+    transcribe_kwargs: dict = {"batch_size": CONFIG["batch_size"]}
+    if vocab_prompt:
+        transcribe_kwargs["initial_prompt"] = vocab_prompt
+        print(f"  Vocabulary: {len(vocab_prompt.split())} words injected via initial_prompt.")
+
+    result = model.transcribe(audio, **transcribe_kwargs)
     detected_language = result["language"]
     print(f"  Detected language: {detected_language}")
     del model; gc.collect()
@@ -540,116 +542,129 @@ def generate_notes(transcript_file, output_prefix, filename):
     return notes_txt, notes_text
 
 
-def create_word_document(notes_text, output_prefix, filename):
-    """Convert notes text to a formatted Word document via Node.js docx package."""
-    print(f"\n  Creating Word document...")
+def create_html_document(notes_text, output_prefix, filename):
+    """Convert notes text to a formatted HTML document."""
+    print(f"\n  Creating HTML document...")
+    
     sections = []
     current_section = None
     current_items = []
+    
     for line in notes_text.split("\n"):
-        line = line.strip()
-        if line.startswith("## "):
+        line_stripped = line.strip()
+        if line_stripped.startswith("## "):
             if current_section:
                 sections.append({"title": current_section, "items": current_items})
-            current_section = line[3:].strip()
+            current_section = line_stripped[3:].strip()
             current_items = []
-        elif line.startswith("- "):
-            current_items.append({"type": "bullet", "text": line[2:].strip()})
-        elif line:
-            current_items.append({"type": "text", "text": line})
+        elif line_stripped.startswith("- "):
+            current_items.append({"type": "bullet", "text": line_stripped[2:].strip()})
+        elif line_stripped:
+            current_items.append({"type": "text", "text": line_stripped})
+    
     if current_section:
         sections.append({"title": current_section, "items": current_items})
+    
+    html_output = output_prefix + "_notes.html"
+    mode_title = "WEBINAR NOTES" if CONFIG["mode"] == "webinar" else "MEETING NOTES"
+    
+    # Build sections HTML
+    sections_html = ""
+    for section in sections:
+        sections_html += '        <div class="section">\n'
+        sections_html += f'            <h2>{section["title"]}</h2>\n'
+        
+        has_bullets = any(item["type"] == "bullet" for item in section["items"])
+        
+        if has_bullets:
+            sections_html += '            <ul>\n'
+            for item in section["items"]:
+                if item["type"] == "bullet":
+                    sections_html += f'                <li>{item["text"]}</li>\n'
+            sections_html += '            </ul>\n'
+        
+        for item in section["items"]:
+            if item["type"] == "text":
+                sections_html += f'            <p>{item["text"]}</p>\n'
+        
+        sections_html += '        </div>\n\n'
+    
+    # HTML template
+    html_content = f"""<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{mode_title}: {filename}</title>
+    <style>
+        * {{ margin: 0; padding: 0; box-sizing: border-box; }}
+        body {{
+            font-family: Arial, Helvetica, sans-serif;
+            line-height: 1.6;
+            color: #333;
+            max-width: 210mm;
+            margin: 0 auto;
+            padding: 20mm;
+            background: #fff;
+        }}
+        .header {{
+            border-bottom: 3px solid #1F5C99;
+            padding-bottom: 12px;
+            margin-bottom: 24px;
+        }}
+        .header h1 {{
+            color: #1F5C99;
+            font-size: 28px;
+            font-weight: bold;
+            margin-bottom: 8px;
+        }}
+        .meta {{
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-top: 12px;
+        }}
+        .meta .filename {{ font-size: 18px; font-weight: bold; color: #333; }}
+        .meta .date {{ font-size: 14px; color: #666; }}
+        .section {{ margin-bottom: 32px; }}
+        .section h2 {{
+            background-color: #D6E4F0;
+            color: #1F5C99;
+            font-size: 18px;
+            font-weight: bold;
+            padding: 8px 12px;
+            margin-bottom: 12px;
+            border-left: 4px solid #1F5C99;
+        }}
+        .section ul {{ list-style-type: disc; margin-left: 36px; margin-bottom: 12px; }}
+        .section li {{ margin-bottom: 8px; line-height: 1.5; }}
+        .section p {{ margin-bottom: 12px; line-height: 1.5; }}
+        @media print {{
+            body {{ max-width: 100%; padding: 15mm; }}
+            .section {{ page-break-inside: avoid; }}
+        }}
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>{mode_title}</h1>
+        <div class="meta">
+            <span class="filename">{filename}</span>
+            <span class="date">{datetime.now().strftime("%Y-%m-%d %H:%M")}</span>
+        </div>
+    </div>
+    <div class="content">
+{sections_html}
+    </div>
+</body>
+</html>"""
+    
+    with open(html_output, "w", encoding="utf-8") as f:
+        f.write(html_content)
+    
+    print(f"  HTML document: {html_output}")
+    return html_output
 
-    data = {
-        "title": filename,
-        "date": datetime.now().strftime("%Y-%m-%d %H:%M"),
-        "mode": CONFIG["mode"],
-        "sections": sections
-    }
-    json_file   = output_prefix + "_notes_data.json"
-    docx_script = output_prefix + "_make_docx.mjs"
-    docx_output = output_prefix + "_notes.docx"
-
-    with open(json_file, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
-
-    script = f"""
-import {{ Document, Packer, Paragraph, TextRun, HeadingLevel,
-         AlignmentType, LevelFormat, BorderStyle, PageNumber,
-         Header, Footer, TabStopType, TabStopPosition }} from 'docx';
-import {{ readFileSync, writeFileSync }} from 'fs';
-const data = JSON.parse(readFileSync({json.dumps(json_file)}, 'utf8'));
-const BLUE  = "1F5C99";
-const LBLUE = "D6E4F0";
-const GREY  = "666666";
-function para(text, opts={{}}) {{
-  return new Paragraph({{ children: [new TextRun({{ text, ...opts }})], spacing: {{ after: 80 }} }});
-}}
-function bullet(text) {{
-  return new Paragraph({{
-    numbering: {{ reference: "bullets", level: 0 }},
-    children: [new TextRun({{ text, size: 22 }})],
-    spacing: {{ after: 60 }}
-  }});
-}}
-const children = [];
-children.push(new Paragraph({{
-  children: [new TextRun({{ text: data.mode === 'webinar' ? 'WEBINAR NOTES' : 'MEETING NOTES',
-    size: 36, bold: true, color: BLUE, font: "Arial" }})],
-  spacing: {{ after: 80 }},
-  border: {{ bottom: {{ style: BorderStyle.SINGLE, size: 12, color: BLUE, space: 4 }} }}
-}}));
-children.push(new Paragraph({{
-  children: [
-    new TextRun({{ text: data.title, size: 26, bold: true, font: "Arial" }}),
-    new TextRun({{ text: "\\t" + data.date, size: 20, color: GREY, font: "Arial" }})
-  ],
-  tabStops: [{{ type: TabStopType.RIGHT, position: TabStopPosition.MAX }}],
-  spacing: {{ after: 400 }}
-}}));
-for (const section of data.sections) {{
-  children.push(new Paragraph({{
-    heading: HeadingLevel.HEADING_2,
-    children: [new TextRun({{ text: section.title, font: "Arial", size: 26, bold: true, color: BLUE }})],
-    spacing: {{ before: 320, after: 120 }},
-    shading: {{ fill: LBLUE }}
-  }}));
-  for (const item of section.items) {{
-    if (item.type === 'bullet') {{ children.push(bullet(item.text)); }}
-    else {{ children.push(para(item.text, {{ size: 22, font: "Arial" }})); }}
-  }}
-}}
-const doc = new Document({{
-  styles: {{ default: {{ document: {{ run: {{ font: "Arial", size: 22 }} }} }} }},
-  numbering: {{ config: [{{ reference: "bullets", levels: [{{
-    level: 0, format: LevelFormat.BULLET, text: "\\u2022",
-    alignment: AlignmentType.LEFT,
-    style: {{ paragraph: {{ indent: {{ left: 720, hanging: 360 }} }} }}
-  }}] }}] }},
-  sections: [{{ properties: {{ page: {{
-    size: {{ width: 11906, height: 16838 }},
-    margin: {{ top: 1134, right: 1134, bottom: 1134, left: 1134 }}
-  }} }}, children }}]
-}});
-Packer.toBuffer(doc).then(buf => {{
-  writeFileSync({json.dumps(docx_output)}, buf);
-  console.log("DOCX OK: " + {json.dumps(docx_output)});
-}});
-"""
-    with open(docx_script, "w", encoding="utf-8") as f:
-        f.write(script)
-
-    result = subprocess.run(["node", docx_script], capture_output=True, text=True, timeout=60)
-    for tmp in [json_file, docx_script]:
-        try: os.remove(tmp)
-        except Exception: pass
-
-    if "DOCX OK" in result.stdout:
-        print(f"  Word document: {docx_output}")
-        return docx_output
-    else:
-        print(f"  Word creation failed: {result.stderr[:300]}")
-        return None
 
 
 def process_file(file, no_summary=False, language_override=None,
@@ -683,7 +698,7 @@ def process_file(file, no_summary=False, language_override=None,
         CONFIG["mode"] = original_mode
         if notes_result:
             notes_txt, notes_text = notes_result
-            create_word_document(notes_text, output_prefix, filename)
+            create_html_document(notes_text, output_prefix, filename)
     print(f"\n  DONE: {filename}")
     print(f"  Output files:")
     print(f"    {output_prefix}_transcript_speakers.txt")
@@ -691,7 +706,7 @@ def process_file(file, no_summary=False, language_override=None,
     print(f"    {output_prefix}_transcript.srt")
     if not no_summary:
         print(f"    {output_prefix}_notes.txt")
-        print(f"    {output_prefix}_notes.docx")
+        print(f"    {output_prefix}_notes.html")
     return True
 
 
@@ -763,7 +778,7 @@ def main():
             try:
                 result = generate_notes(str(tf), output_prefix, tf.name)
                 if result:
-                    create_word_document(result[1], output_prefix, tf.name)
+                    create_html_document(result[1], output_prefix, tf.name)
                 dur = (datetime.now() - t_start).seconds
                 write_log(log_file, f"[{i}] OK ({dur}s): {tf.name}"); ok += 1
             except Exception as e:
@@ -785,7 +800,7 @@ def main():
         print(f"\nGenerating notes from: {tf}")
         result = generate_notes(tf, output_prefix, Path(tf).name)
         if result:
-            create_word_document(result[1], output_prefix, Path(tf).name)
+            create_html_document(result[1], output_prefix, Path(tf).name)
         return
 
     # Mode: --file-list
