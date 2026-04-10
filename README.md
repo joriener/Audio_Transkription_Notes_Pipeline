@@ -1,214 +1,145 @@
-# Audio Transcription & Notes Pipeline
+# Audio Transcription & Notes Pipeline v5.0
 
-Automatic audio and video transcription with speaker diarization and AI-generated meeting or webinar notes.
+**Local audio/video transcription with speaker diarization and AI-generated meeting or webinar notes.**
+Powered by WhisperX (large-v3), Anthropic Claude or Ollama (local), with map-reduce summarisation for long recordings.
 
-## Stack
+---
 
-- [WhisperX](https://github.com/m-bain/whisperX) — large-v3 model, GPU-accelerated
-- [Pyannote](https://github.com/pyannote/pyannote-audio) — speaker diarization
-- LLM backend: Anthropic Claude (cloud) or Ollama (local)
-- Word output via Node.js [docx](https://www.npmjs.com/package/docx) package
+## What is new in v5.0
 
-## Project Files
+- **`large-v3` model** — best transcription accuracy for technical content (GC/MS terminology)
+- **CUDA auto-detect** — automatically uses GPU if available, falls back to CPU with int8
+- **Transcript cache** — skips whisperx re-run if `*_transcript_speakers.txt` already exists
+- **`--whisper-model`** CLI flag — override model per run without editing config
+- **`--mode`** CLI flag — switch between `meeting` and `webinar` prompt per run
+- **`--force-retranscribe`** CLI flag — ignore cache and re-run whisperx
+- **`db.py`** — SQLite transcript log for cross-session tracking
+- **`vocabulary.py.example`** — committed example; copy to `vocabulary.py` and extend
+- **`install.ps1`** — one-shot installer with GPU/CPU/Verify flags
 
-| File | Purpose | In Git |
-|---|---|---|
-| `pipeline.py` | Main script | yes |
-| `keys.cfg` | API keys and backend settings | no |
-| `keys.cfg.example` | Template for keys.cfg | yes |
-| `meeting_prompt.txt` | LLM prompt for meeting mode | yes |
-| `webinar_prompt.txt` | LLM prompt for webinar mode | yes |
-
-## Installation
-
-Requirements: Windows 10/11, NVIDIA GPU with CUDA, Python 3.11, Node.js v18+.
-
-### Step 1: Check prerequisites
-
-```powershell
-# Requires PowerShell 7+
-C:\Python\Python311\python.exe --version    # expected: Python 3.11.x
-nvidia-smi                                   # shows GPU and CUDA version
-node --version                               # expected: v18 or higher
-npm --version
-```
-
-Node.js download if not installed: https://nodejs.org (LTS version)
-
-### Step 2: Install CUDA Toolkit (if not already present)
-
-PyTorch and WhisperX require CUDA 11.8 or 12.1.
-Download: https://developer.nvidia.com/cuda-downloads
-
-```powershell
-# Requires PowerShell 7+
-nvcc --version
-```
-
-### Step 3: Install PyTorch with CUDA
-
-```powershell
-# Requires PowerShell 7+
-# CUDA 12.1 (recommended for current GPUs):
-C:\Python\Python311\python.exe -m pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu121
-
-# CUDA 11.8 (older GPUs):
-# C:\Python\Python311\python.exe -m pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu118
-
-# Verify GPU is detected:
-C:\Python\Python311\python.exe -c "import torch; print(torch.cuda.is_available())"
-# Output must be: True
-```
-
-
-### Step 4: Install WhisperX and dependencies
-
-```powershell
-# Requires PowerShell 7+
-C:\Python\Python311\python.exe -m pip install whisperx
-C:\Python\Python311\python.exe -m pip install pyannote.audio
-```
-
-### Step 5: Install LLM backend
-
-```powershell
-# Requires PowerShell 7+
-# Option A: Anthropic Claude (cloud, requires API key)
-C:\Python\Python311\python.exe -m pip install anthropic
-
-# Option B: Ollama (local, no API key needed)
-# Download: https://ollama.com/download/windows
-# After installation, pull a model:
-ollama pull llama3
-# Start the Ollama service:
-ollama serve
-```
-
-### Step 6: Install Node.js package for Word output
-
-```powershell
-# Requires PowerShell 7+
-# Run inside the project folder:
-cd D:\Claude\Audio_Transkriptor_Summary
-npm install docx
-```
-
-### Step 7: Get a HuggingFace token (for speaker diarization)
-
-1. Create an account: https://huggingface.co/join
-2. Generate a token: https://huggingface.co/settings/tokens (Read token is sufficient)
-3. Request model access: https://huggingface.co/pyannote/speaker-diarization-3.1
-   (one-time acceptance of the terms of use required)
-
-### Step 8: Configure keys
-
-```powershell
-# Requires PowerShell 7+
-cd D:\Claude\Audio_Transkriptor_Summary
-Copy-Item keys.cfg.example keys.cfg
-notepad keys.cfg
-```
-
-### Step 9: First run
-
-```powershell
-# Requires PowerShell 7+
-C:\Python\Python311\python.exe pipeline.py "D:\Videos\test.mp4"
-```
-
-On the first run WhisperX downloads the large-v3 model (approx. 3 GB). This may take a few minutes.
-
-### Troubleshooting
-
-| Problem | Solution |
-|---|---|
-| `torch.cuda.is_available()` returns `False` | PyTorch installed without CUDA; repeat Step 3 |
-| `whisperx` not found | Run `pip install whisperx` using Python 3.11 |
-| `DOCX OK` not printed | Run `npm install docx` inside the project folder |
-| Pyannote token error | Request model access in Step 7 |
-| `ollama: command not found` | Reinstall Ollama and restart PowerShell |
-
-*Table 1. Common installation problems and solutions.*
-
+---
 
 ## Usage
 
 ```powershell
-# Requires PowerShell 7+
-
-# GUI file selection
-C:\Python\Python311\python.exe pipeline.py
-
-# Direct file path
-C:\Python\Python311\python.exe pipeline.py "D:\Videos\meeting.mp4"
+# Single file (GUI picker if no path given)
+python pipeline.py "D:\Videos\meeting.mp4"
 
 # Force language
-C:\Python\Python311\python.exe pipeline.py "D:\Videos\meeting.mp4" de
+python pipeline.py "D:\Videos\webinar.mp4" en
 
-# Generate notes from an existing transcript
-C:\Python\Python311\python.exe pipeline.py --notes-only "transcript.txt"
+# Override mode and model
+python pipeline.py --mode webinar --whisper-model medium "file.mp4"
 
-# Batch: generate notes for all *_transcript_speakers.txt in a folder
-C:\Python\Python311\python.exe pipeline.py --notes-batch "D:\Videos"
+# Quick draft (fast model, no notes)
+python pipeline.py --whisper-model base --no-summary "file.mp4"
 
-# Transcript only, skip notes
-C:\Python\Python311\python.exe pipeline.py --no-summary "video.mp4"
+# Re-transcribe ignoring cache
+python pipeline.py --force-retranscribe "file.mp4"
 
-# Batch from file list
-C:\Python\Python311\python.exe pipeline.py --file-list "D:\Videos\list.txt"
+# Transcript only, no notes
+python pipeline.py --no-summary "file.mp4"
+
+# Generate notes from existing transcript
+python pipeline.py --notes-only "file_transcript_speakers.txt"
+
+# Batch: all *_transcript_speakers.txt in a folder
+python pipeline.py --notes-batch "D:\Videos"
+
+# Batch from list file
+python pipeline.py --file-list "list.txt"
 ```
 
-### Batch list format (list.txt)
+---
 
+## Installation
+
+```powershell
+# CPU install (default)
+.\install.ps1
+
+# CUDA GPU install (recommended if you have an NVIDIA GPU)
+.\install.ps1 -GPU
+
+# Verify installation
+.\install.ps1 -Verify
 ```
-D:\Videos\meeting_en.mp4
-D:\Videos\webinar_de.mp4|de
-D:\Videos\mixed.mp4|auto
-# Lines starting with # are ignored
+
+---
+
+## Configuration
+
+### 1. `keys.cfg` — secrets
+
+```powershell
+Copy-Item keys.cfg.example keys.cfg
+# Edit keys.cfg: set LLM_BACKEND, OLLAMA_MODEL, HF_TOKEN
 ```
 
-## Output Files
+Recommended Ollama model for notes: `qwen2.5:14b` (128K context, strong format following).
 
-| File | Content |
+```powershell
+ollama pull qwen2.5:14b
+```
+
+### 2. `vocabulary.py` — domain vocabulary
+
+```powershell
+Copy-Item vocabulary.py.example vocabulary.py
+# Edit vocabulary.py: add your instrument names, acronyms, terms
+python vocabulary.py   # preview the prompt
+```
+
+### 3. `config` block in `pipeline.py`
+
+| Key | Default | Description |
+|---|---|---|
+| `whisper_model` | `large-v3` | ASR model size |
+| `language` | `auto` | `en`, `de`, or `auto` |
+| `batch_size` | `16` | Parallel chunks (reduce on low VRAM) |
+| `use_vocabulary` | `True` | Inject domain vocabulary |
+| `mode` | `meeting` | `meeting` or `webinar` |
+| `single_pass_limit` | `20000` | Chars below which single-pass LLM is used |
+| `chunk_size` | `12000` | Chars per map-reduce chunk |
+
+---
+
+## Output files
+
+All output written next to the source file:
+
+| File | Description |
 |---|---|
-| `*_transcript_speakers.txt` | Full transcript with timestamps and speaker labels |
+| `*_transcript_speakers.txt` | Full timestamped transcript with speaker labels |
 | `*_text.txt` | Plain text grouped by speaker |
-| `*_transcript.srt` | Subtitle file |
-| `*_notes.txt` | Meeting or webinar notes as plain text |
-| `*_notes.docx` | Meeting or webinar notes as a formatted Word document |
+| `*_transcript.srt` | SRT subtitle file |
+| `*_notes.txt` | Structured meeting/webinar notes |
+| `*_notes.docx` | Word document (requires Node.js + docx) |
 
-## Switching LLM Backend
+---
 
-Edit `keys.cfg`:
+## Transcript log
 
-```
-LLM_BACKEND=ollama
-OLLAMA_MODEL=llama3.1:8b
-```
-
-Ollama must be running locally: `ollama serve`
-
-## Meeting vs. Webinar Mode
-
-In `pipeline.py`, CONFIG block:
-
-```python
-"mode": "meeting"   # or: "webinar"
+```powershell
+# View all processed files
+python db.py
 ```
 
-The active prompt file is selected automatically:
-- meeting mode: `meeting_prompt.txt`
-- webinar mode: `webinar_prompt.txt`
+---
 
-Both files are plain text and can be edited at any time without touching the script.
+## Prompt templates
 
-## Security
+- `meeting_prompt.txt` — structured meeting notes format
+- `webinar_prompt.txt` — structured webinar summary format (7 sections)
 
-- No credentials in code or in Git.
-- `keys.cfg` is listed in `.gitignore` and will never be committed.
-- `keys.cfg.example` is the safe template without real keys.
-- Prompts are versioned as plain text files and editable at any time.
+Both are editable and tracked in Git. The LLM follows these formats strictly via assistant prefill and map-reduce chunking.
 
-## License
+---
 
-MIT
+## Requirements
+
+- Python 3.11
+- ffmpeg in PATH
+- Ollama running locally (`ollama serve`) — or Anthropic API key
+- Node.js — for Word (.docx) output
+- HuggingFace token — optional, for speaker diarization
