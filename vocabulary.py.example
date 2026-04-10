@@ -1,0 +1,72 @@
+# =============================================================
+#  Audio_Transkription_Notes_Pipeline - vocabulary.py (example)
+#  Copy this file to vocabulary.py and extend with your own terms.
+#  vocabulary.py is tracked in Git (no secrets here).
+#  The real vocabulary.py with all terms stays local.
+#
+#  Words listed here bias the Whisper decoder towards correct
+#  spelling of technical terms via initial_prompt injection.
+#  No retraining needed — just add terms and re-run.
+#
+#  Run standalone to preview the prompt:
+#    python vocabulary.py
+# =============================================================
+
+# ---------------------------------------------------------------------------
+# English vocabulary — add your domain-specific terms here
+# ---------------------------------------------------------------------------
+VOCAB_EN: dict[str, list[str]] = {
+    "instruments": [
+        # Example entries — replace or extend with your instrument/product names
+        "GC", "GC-MS", "HPLC", "LC-MS",
+        "Agilent 8890", "Agilent 5977C", "MassHunter",
+    ],
+    "techniques": [
+        # Acronyms, method names, software — list both short and long forms
+        "MRM", "SIM", "LOD", "LOQ", "signal-to-noise",
+        "OpenLab CDS", "retention time locking",
+    ],
+    "applications": [
+        # Product categories, regulatory terms, compound classes
+        "pesticide residue", "SANTE guideline",
+        "VOC", "PAH", "PCB", "food safety",
+    ],
+}
+
+# ---------------------------------------------------------------------------
+# German vocabulary — add DACH-specific terms here
+# ---------------------------------------------------------------------------
+VOCAB_DE: dict[str, list[str]] = {
+    "instrumente": [
+        "Gaschromatograph", "Massenspektrometer", "Flammionisationsdetektor",
+    ],
+    "begriffe": [
+        "Pestizidrückstände", "Nachweisgrenze", "Trinkwasserverordnung",
+        "Retentionszeit", "Kalibrierung",
+    ],
+}
+
+SUPPORTED_LANGUAGES = {"en", "de", "fr", "es", "it", "ja", "zh", "nl", "uk", "pt"}
+
+
+def build_initial_prompt(language: str | None = None) -> str:
+    """Return comma-separated vocabulary string for whisperx, capped at 180 words."""
+    vocab = VOCAB_DE if (language and language.lower().startswith("de")) else VOCAB_EN
+    terms: list[str] = []
+    for v in vocab.values():
+        terms.extend(v)
+    seen: set[str] = set()
+    unique = [t for t in terms if not (t in seen or seen.add(t))]
+    prompt = ", ".join(unique)
+    words = prompt.split()
+    if len(words) > 180:
+        truncated = " ".join(words[:180])
+        last_comma = truncated.rfind(",")
+        prompt = truncated[:last_comma] if last_comma > 0 else truncated
+    return prompt
+
+
+if __name__ == "__main__":
+    for lang in ("en", "de"):
+        p = build_initial_prompt(lang)
+        print(f"\n--- {lang.upper()} prompt ({len(p.split())} words) ---\n{p[:300]}...")

@@ -1,15 +1,18 @@
 """
 =============================================================
-  AUDIO TRANSCRIPTION & NOTES PIPELINE  v4.0
+  AUDIO TRANSCRIPTION & NOTES PIPELINE  v5.0
   Single-file configuration and entry point.
-  Updated: vocabulary injection for whisperx,
-           map-reduce LLM summarisation for long transcripts,
-           Ollama local backend as default.
+  v5.0: large-v3, CUDA auto-detect, transcript cache,
+        --whisper-model/--mode/--force-retranscribe CLI,
+        SQLite transcript log, vocabulary.py.example.
 =============================================================
 USAGE:
   python pipeline.py                                    (GUI file selection)
   python pipeline.py "C:/Videos/meeting.mp4"           (direct path)
   python pipeline.py "C:/Videos/meeting.mp4" en        (force language)
+  python pipeline.py --mode webinar "webinar.mp4"      (override mode)
+  python pipeline.py --whisper-model base "file.mp4"   (faster model)
+  python pipeline.py --force-retranscribe "file.mp4"   (ignore cache)
   python pipeline.py --notes-only "transcript.txt"     (notes from existing transcript)
   python pipeline.py --notes-batch "D:/Videos"         (notes for all *_transcript_speakers.txt)
   python pipeline.py --no-summary "video.mp4"          (transcript only, no notes)
@@ -169,21 +172,49 @@ def select_audio_file():
         sys.exit(1)
 
 
-def transcribe(file, output_prefix, language_override=None):
-    """Steps 1-4: WhisperX transcription + word alignment + speaker diarization."""
+def transcribe(file, output_prefix, language_override=None, whisper_model_override=None,
+               force_retranscribe=False):
+    """Steps 1-4: WhisperX transcription + word alignment + speaker diarization.
+    Uses transcript cache: skips whisperx if *_transcript_speakers.txt exists.
+    Pass force_retranscribe=True to ignore the cache.
+    """
     import whisperx
+
+    # Transcript cache: skip re-transcription if file already exists
+    speakers_file = output_prefix + "_transcript_speakers.txt"
+    text_file     = output_prefix + "_text.txt"
+    if Path(speakers_file).exists() and not force_retranscribe:
+        print(f"  Transcript cache found — skipping whisperx ({Path(speakers_file).name}).")
+        print(f"  Delete the file or use --force-retranscribe to re-transcribe.")
+        return speakers_file, text_file
+
     llm = get_llm_config()
-    device = "cuda"
     language = language_override if language_override else CONFIG["language"]
+    model_size = whisper_model_override or CONFIG["whisper_model"]
+
+    # GPU auto-detect: use CUDA if available, fall back to CPU gracefully
+    try:
+        import torch
+        if torch.cuda.is_available():
+            device = "cuda"
+            compute_type = CONFIG["compute_type"]   # float16 on GPU
+            print(f"  GPU detected: CUDA ({torch.cuda.get_device_name(0)})")
+        else:
+            device = "cpu"
+            compute_type = "int8"                   # int8 on CPU
+            print(f"  No GPU detected: using CPU with int8.")
+    except ImportError:
+        device = "cpu"
+        compute_type = "int8"
 
     print(f"\n{'='*60}")
-    print(f"  STEP 1/4: Loading Whisper model ({CONFIG['whisper_model']})")
-    print(f"  Language: {language}  |  Compute: {CONFIG['compute_type']}")
+    print(f"  STEP 1/4: Loading Whisper model ({model_size})")
+    print(f"  Language: {language}  |  Device: {device}  |  Compute: {compute_type}")
     print(f"{'='*60}")
 
     model = whisperx.load_model(
-        CONFIG["whisper_model"], device,
-        compute_type=CONFIG["compute_type"],
+        model_size, device,
+        compute_type=compute_type,
         language=language if language != "auto" else None
     )
 
@@ -224,7 +255,6 @@ def transcribe(file, output_prefix, language_override=None):
         print(f"\n  No HF_TOKEN set — skipping speaker diarization.")
 
     return _write_transcript_files(file, result, output_prefix)
-
 
 def _write_transcript_files(file, result, output_prefix):
     """Write transcript, text, and SRT files from whisperx result."""
@@ -268,6 +298,22 @@ def _write_transcript_files(file, result, output_prefix):
             f.write(f"[{speaker}] {text}\n\n" if speaker else f"{text}\n\n")
 
     print(f"\n  Transcript saved: {speakers_file}")
+
+    # Log to SQLite transcript database
+    try:
+        from db import TranscriptDB
+        segs = result.get("segments", [])
+        dur = segs[-1]["end"] if segs else 0
+        TranscriptDB().log(
+            file_path=file,
+            whisper_model=CONFIG["whisper_model"],
+            language=result.get("language", "auto"),
+            segment_count=len(segs),
+            duration_sec=dur,
+        )
+    except Exception as e:
+        pass  # DB logging is non-critical
+
     return speakers_file, text_file
 
 
@@ -606,7 +652,8 @@ Packer.toBuffer(doc).then(buf => {{
         return None
 
 
-def process_file(file, no_summary=False, language_override=None):
+def process_file(file, no_summary=False, language_override=None,
+                 whisper_model_override=None, force_retranscribe=False, mode_override=None):
     """Transcribe a single file, optionally generate notes."""
     if not Path(file).exists():
         print(f"  ERROR: File not found: {file}")
@@ -614,15 +661,26 @@ def process_file(file, no_summary=False, language_override=None):
     filename = Path(file).name
     output_prefix = str(Path(file).parent / Path(file).stem)
     lang_display = language_override if language_override else CONFIG["language"]
+    mode = mode_override or CONFIG["mode"]
     print(f"\n{'='*60}")
     print(f"  PROCESSING: {filename}")
-    print(f"  Language: {lang_display}  |  Mode: {CONFIG['mode']}")
+    print(f"  Language: {lang_display}  |  Mode: {mode}")
     if no_summary:
         print(f"  Notes: disabled (--no-summary)")
     print(f"{'='*60}")
-    transcript_file, _ = transcribe(file, output_prefix, language_override=language_override)
+    transcript_file, _ = transcribe(
+        file, output_prefix,
+        language_override=language_override,
+        whisper_model_override=whisper_model_override,
+        force_retranscribe=force_retranscribe,
+    )
     if not no_summary:
+        # Temporarily override mode if specified
+        original_mode = CONFIG["mode"]
+        if mode_override:
+            CONFIG["mode"] = mode_override
         notes_result = generate_notes(transcript_file, output_prefix, filename)
+        CONFIG["mode"] = original_mode
         if notes_result:
             notes_txt, notes_text = notes_result
             create_word_document(notes_text, output_prefix, filename)
@@ -647,7 +705,7 @@ def main():
     load_keys()
     llm = get_llm_config()
     print(f"\n{'='*60}")
-    print(f"  Audio Transcription & Notes Pipeline v4.0")
+    print(f"  Audio Transcription & Notes Pipeline v5.0")
     print(f"  LLM backend: {llm['backend']}", end="")
     if llm["backend"] == "ollama":
         print(f" | model: {llm['ollama_model']} | url: {llm['ollama_base_url']}", end="")
@@ -658,8 +716,28 @@ def main():
 
     args = sys.argv[1:]
     no_summary = "--no-summary" in args
-    if no_summary:
-        args.remove("--no-summary")
+    if no_summary: args.remove("--no-summary")
+    force_retranscribe = "--force-retranscribe" in args
+    if force_retranscribe: args.remove("--force-retranscribe")
+
+    # --mode webinar|meeting
+    mode_override = None
+    if "--mode" in args:
+        idx = args.index("--mode")
+        if idx + 1 < len(args) and args[idx+1] in ("meeting", "webinar"):
+            mode_override = args[idx+1]
+            CONFIG["mode"] = mode_override
+            args.pop(idx); args.pop(idx)
+            print(f"  Mode overridden: {mode_override}")
+
+    # --whisper-model base|medium|large-v3|...
+    whisper_model_override = None
+    if "--whisper-model" in args:
+        idx = args.index("--whisper-model")
+        if idx + 1 < len(args):
+            whisper_model_override = args[idx+1]
+            args.pop(idx); args.pop(idx)
+            print(f"  Whisper model overridden: {whisper_model_override}")
 
     # Mode: --notes-batch
     if "--notes-batch" in args:
@@ -755,7 +833,12 @@ def main():
         language_override = None
     if not file:
         print("No file selected."); sys.exit(0)
-    process_file(file, no_summary=no_summary, language_override=language_override)
+    process_file(
+        file, no_summary=no_summary, language_override=language_override,
+        whisper_model_override=whisper_model_override,
+        force_retranscribe=force_retranscribe,
+        mode_override=mode_override,
+    )
 
 
 if __name__ == "__main__":

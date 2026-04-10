@@ -1,6 +1,14 @@
 # Credentials - NEVER commit to Git
 keys.cfg
 
+# Vocabulary with real domain terms stays local; vocabulary.py.example is committed
+vocabulary.py
+
+# SQLite transcript log (local only)
+transcripts.db
+batch_log_*.txt
+notes_batch_log_*.txt
+
 # Python
 __pycache__/
 *.py[cod]
